@@ -2,6 +2,7 @@ package email
 
 import (
 	"context"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -39,6 +40,9 @@ func (a *App) InitStore(coreURL, dbID, token string) error {
 func (a *App) Install(ctx context.Context) (string, error) {
 	for attempt := 1; ; attempt++ {
 		db, err := a.client.CreateSystemDatabase(ctx, DatabaseName)
+		if client.IsRefused(err) {
+			return "", fmt.Errorf("core refused the app's database %s: %w", DatabaseName, err)
+		}
 		if err != nil {
 			logger.Warn("install attempt failed", "attempt", attempt, "error", err)
 			time.Sleep(2 * time.Second)
