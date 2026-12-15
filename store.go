@@ -2,14 +2,13 @@ package email
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/localitas/localitas-go"
+	"github.com/oklog/ulid/v2"
 )
 
 const DatabaseName = "email"
@@ -727,9 +726,5 @@ func requireOneRow(res sql.Result, err error) error {
 }
 
 func newID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("%d", time.Now().UTC().UnixNano())
-	}
-	return hex.EncodeToString(b[:])
+	return ulid.Make().String()
 }

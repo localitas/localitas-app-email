@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	client "github.com/localitas/localitas-go"
+	"github.com/oklog/ulid/v2"
 )
 
 func TestHandleSwagger(t *testing.T) {
@@ -235,14 +236,12 @@ func TestEmailAPIDoc_EndpointCount(t *testing.T) {
 	}
 }
 
-func TestNewID(t *testing.T) {
+// A record ID is a ULID, and two are never the same.
+func TestNewID_IsAULID(t *testing.T) {
 	id1 := newID()
 	id2 := newID()
-	if id1 == "" {
-		t.Error("newID returned empty string")
-	}
-	if len(id1) != 32 {
-		t.Errorf("newID length = %d, want 32 hex chars", len(id1))
+	if _, err := ulid.ParseStrict(id1); err != nil {
+		t.Errorf("newID %q is not a ULID: %v", id1, err)
 	}
 	if id1 == id2 {
 		t.Error("two newID calls should produce different IDs")

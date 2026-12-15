@@ -16,6 +16,7 @@ import (
 	"github.com/emersion/go-imap"
 	imapclient "github.com/emersion/go-imap/client"
 	"github.com/emersion/go-message/mail"
+	"github.com/oklog/ulid/v2"
 )
 
 type xoauth2Client struct {
@@ -268,11 +269,17 @@ func SyncTrashFolder(ctx context.Context, store *Store, account *Account, maxMes
 	return marked, nil
 }
 
+// newMessageID makes the Message-ID header of a message sent from
+// accountEmail.
+func newMessageID(accountEmail string) string {
+	return fmt.Sprintf("<%s.%s@localitas>", ulid.Make().String(), accountEmail)
+}
+
 func SendEmail(account *Account, to, cc, bcc []string, subject, body, bodyHTML, inReplyTo string) error {
 	from := account.Email
 	addr := fmt.Sprintf("%s:%d", account.SMTPHost, account.SMTPPort)
 
-	msgID := fmt.Sprintf("<%d.%s@localitas>", time.Now().UTC().UnixNano(), account.Email)
+	msgID := newMessageID(account.Email)
 	headers := "From: " + from + "\r\n" +
 		"To: " + strings.Join(to, ", ") + "\r\n"
 	if len(cc) > 0 {
@@ -457,7 +464,7 @@ func SendEmailWithAttachments(account *Account, to, cc, bcc []string, subject, b
 	boundary := fmt.Sprintf("localitas-mixed-%d", time.Now().UTC().UnixNano())
 	altBoundary := fmt.Sprintf("localitas-alt-%d", time.Now().UTC().UnixNano())
 
-	msgID := fmt.Sprintf("<%d.%s@localitas>", time.Now().UTC().UnixNano(), account.Email)
+	msgID := newMessageID(account.Email)
 	headers := "From: " + from + "\r\n" +
 		"To: " + strings.Join(to, ", ") + "\r\n"
 	if len(cc) > 0 {
