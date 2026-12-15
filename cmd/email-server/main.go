@@ -107,6 +107,7 @@ func serveAction(ctx context.Context, cmd *cli.Command) error {
 	a.RegisterRoutes(mux)
 	mux.HandleFunc("GET /health.json", email.HandleHealth)
 	mux.HandleFunc("GET /cron.json", email.HandleCron)
+	mux.HandleFunc("GET /roles.json", email.HandleRoles)
 
 	ln, err := net.Listen("tcp", cmd.String("listen"))
 	if err != nil {
