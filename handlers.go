@@ -290,8 +290,26 @@ func (h *handler) loadAccount(ctx context.Context, userID, id string) (*Account,
 	return h.app.Store.GetAccountWithTokens(ctx, userID, id)
 }
 
-func (h *handler) syncConfig() *SyncConfig {
-	return &SyncConfig{CoreURL: h.app.CoreURL, AuthToken: h.app.AuthToken}
+// syncConfig is a sync acting as the account's owner with owner, a token
+// of theirs: the attachments it saves are the owner's, and the antivirus
+// scans them for the owner.
+func (h *handler) syncConfig(owner string) *SyncConfig {
+	return &SyncConfig{CoreURL: h.app.CoreURL, AuthToken: owner}
+}
+
+// ownerTTL is how long the token a scheduled sync acts for an account's
+// owner with lives: core's most, for one account's sync.
+const ownerTTL = 15 * time.Minute
+
+// ownerToken is a token of userID's, which core mints on the sync job's
+// request (its role must let it act for people), for the job's sync of
+// their account.
+func (h *handler) ownerToken(ctx context.Context, userID string) (string, error) {
+	token, err := h.app.client.ForJob(ctx).IdentityForUser(ctx, userID, client.ScopeWrite, ownerTTL)
+	if err != nil {
+		return "", fmt.Errorf("act for %s: %w", userID, err)
+	}
+	return token, nil
 }
 
 // recordSync stores the outcome of syncing an account; a failure to record
@@ -313,7 +331,7 @@ func (h *handler) handleSync(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, r, err)
 		return
 	}
-	result, err := SyncAccount(r.Context(), h.app.Store, account, 200, h.syncConfig())
+	result, err := SyncAccount(r.Context(), h.app.Store, account, 200, h.syncConfig(client.TokenFromRequest(r)))
 	h.recordSync(r.Context(), accountID, err)
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, "sync failed: %v", err)
@@ -333,7 +351,7 @@ func (h *handler) handleSyncFolder(w http.ResponseWriter, r *http.Request) {
 		writeStoreErr(w, r, err)
 		return
 	}
-	result, err := SyncSingleFolder(r.Context(), h.app.Store, account, folder, 200, h.syncConfig())
+	result, err := SyncSingleFolder(r.Context(), h.app.Store, account, folder, 200, h.syncConfig(client.TokenFromRequest(r)))
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, "sync failed: %v", err)
 		return
@@ -581,7 +599,10 @@ func (h *handler) handleDownloadAttachment(w http.ResponseWriter, r *http.Reques
 		writeStoreErr(w, r, err)
 		return
 	}
-	fileID, err := h.app.attachmentFileID(r.Context(), att)
+	// The file is the person's: it is read as them, with the identity core
+	// forwarded with their request.
+	asker := client.TokenFromRequest(r)
+	fileID, err := h.app.attachmentFileID(r.Context(), asker, att)
 	if err != nil {
 		status := http.StatusBadGateway
 		if isNotFound(err) {
@@ -593,7 +614,7 @@ func (h *handler) handleDownloadAttachment(w http.ResponseWriter, r *http.Reques
 	// The bytes are read before any header is sent, so a failure is
 	// answered as one rather than as a truncated download.
 	var buf bytes.Buffer
-	if err := DownloadAttachment(r.Context(), h.app.CoreURL, h.app.AuthToken, fileID, &buf); err != nil {
+	if err := DownloadAttachment(r.Context(), h.app.CoreURL, asker, fileID, &buf); err != nil {
 		status := http.StatusBadGateway
 		if isNotFound(err) {
 			status = http.StatusNotFound
@@ -611,15 +632,16 @@ func (h *handler) handleDownloadAttachment(w http.ResponseWriter, r *http.Reques
 }
 
 // attachmentFileID returns the managed file of att. One stored by path
-// before IDs is resolved once and its ID recorded.
-func (a *App) attachmentFileID(ctx context.Context, att *Attachment) (string, error) {
+// before IDs is resolved once, as the person asking (token), and its ID
+// recorded.
+func (a *App) attachmentFileID(ctx context.Context, token string, att *Attachment) (string, error) {
 	if att.FileID != "" {
 		return att.FileID, nil
 	}
 	if att.StoragePath == "" {
 		return "", fmt.Errorf("attachment %s has no stored file", att.ID)
 	}
-	file, err := ResolveAttachmentPath(ctx, a.CoreURL, a.AuthToken, att.StoragePath)
+	file, err := ResolveAttachmentPath(ctx, a.CoreURL, token, att.StoragePath)
 	if err != nil {
 		return "", err
 	}
@@ -783,7 +805,12 @@ func (h *handler) doSyncAll(ctx context.Context) (*SyncAllResult, error) {
 			result.Errors = append(result.Errors, a.Name+": "+err.Error())
 			continue
 		}
-		synced, err := SyncAccount(ctx, h.app.Store, account, 200, h.syncConfig())
+		owner, err := h.ownerToken(ctx, a.UserID)
+		if err != nil {
+			result.Errors = append(result.Errors, a.Name+": "+err.Error())
+			continue
+		}
+		synced, err := SyncAccount(ctx, h.app.Store, account, 200, h.syncConfig(owner))
 		h.recordSync(ctx, a.ID, err)
 		if err != nil {
 			result.Errors = append(result.Errors, a.Name+": "+err.Error())
@@ -800,7 +827,7 @@ func (h *handler) handleSyncAll(w http.ResponseWriter, r *http.Request) {
 	if client.RunAsync(h.app.client, w, r, h.doSyncAll) {
 		return
 	}
-	result, err := h.doSyncAll(r.Context())
+	result, err := h.doSyncAll(client.JobContext(r))
 	if err != nil {
 		writeErr(w, r, http.StatusInternalServerError, "%v", err)
 		return
