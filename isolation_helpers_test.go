@@ -50,7 +50,7 @@ func identityToken(userID, permission string) string {
 // embedded migrations.
 func openTestStore(t *testing.T) *Store {
 	t.Helper()
-	db, err := sql.Open("sqlite3", "file:"+url.PathEscape(t.Name())+".sqlitedb?mode=memory&cache=shared&_busy_timeout=5000")
+	db, err := sql.Open(coreSQLite, "file:"+url.PathEscape(t.Name())+".sqlitedb?mode=memory&cache=shared&_busy_timeout=5000")
 	if err != nil {
 		t.Fatal(err)
 	}
