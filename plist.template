@@ -6,6 +6,11 @@
     <string>com.localitas.app.email</string>
     <key>ProgramArguments</key>
     <array>
+        <string>${LOCALITAS_BIN}</string>
+        <string>run</string>
+        <string>--config</string>
+        <string>${CORE_CONFIG}</string>
+        <string>--</string>
         <string>${BIN_PATH}</string>
         <string>serve</string>
         <string>--listen</string>
@@ -19,11 +24,6 @@
     <true/>
     <key>KeepAlive</key>
     <true/>
-    <key>EnvironmentVariables</key>
-    <dict>
-        <key>LOCALITAS_HOME</key>
-            <string>${LOCALITAS_HOME}</string>
-    </dict>
     <key>StandardOutPath</key>
     <string>${LOG_DIR}/stdout.log</string>
     <key>StandardErrorPath</key>

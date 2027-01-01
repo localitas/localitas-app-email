@@ -10,12 +10,15 @@ PLIST_FILE := $(HOME)/Library/LaunchAgents/$(PLIST_NAME).plist
 LOG_DIR := $(HOME)/.localitas/logs/email
 BIN_PATH := $(shell pwd)/bin/email-server
 WORK_DIR := $(shell pwd)
-# The home of the core this app reaches (its core.env: CORE_URL and the API
-# token, written by core each time it serves). Another core: LOCALITAS_HOME=<dir>.
-LOCALITAS_HOME ?= $(HOME)/.localitas
-# The localitas CLI, from the SDK this app builds with; start-docker gives the
-# container core's address and token from it (core-env --for container).
-LOCALITAS ?= go run github.com/localitas/localitas-go/cmd/localitas
+# The localitas CLI (go install github.com/localitas/localitas-go/cmd/localitas@latest)
+# and the config of the node this app reaches (another node: CORE_CONFIG=<its
+# config file>). The launchd service and start-docker's container run through
+# localitas run, which gives them CORE_URL and LOCALITAS_API_TOKEN from the
+# node's config, as core gives the apps it starts.
+LOCALITAS ?= localitas
+LOCALITAS_BIN = $(shell command -v $(LOCALITAS))
+CORE_CONFIG ?= $(HOME)/.localitas/config.yaml
+WITH_CORE = $(LOCALITAS) run --config $(CORE_CONFIG) --
 # The image start-docker builds and runs, the container's name, and extra
 # docker run flags (a test labels its container for no cluster).
 IMAGE ?= $(APP_NAME):latest
@@ -55,11 +58,11 @@ swagger:
 # ── Native (launchd) ─────────────────────────────────────────
 
 check-core:
-	@test -n "$(CORE_URL)" -o -f "$(LOCALITAS_HOME)/core.env" || { echo "No core: $(LOCALITAS_HOME)/core.env is missing. Start core, or set LOCALITAS_HOME to the home of the core to reach."; exit 1; }
+	@$(WITH_CORE) true
 
 install: build check-core
 	@mkdir -p $(LOG_DIR)
-	@sed 's|$${BIN_PATH}|$(BIN_PATH)|g; s|$${PORT}|$(PORT)|g; s|$${BASE_PATH}|$(BASE_PATH)|g; s|$${LOG_DIR}|$(LOG_DIR)|g; s|$${LOCALITAS_HOME}|$(LOCALITAS_HOME)|g; s|$${WORK_DIR}|$(WORK_DIR)|g' \
+	@sed 's|$${BIN_PATH}|$(BIN_PATH)|g; s|$${PORT}|$(PORT)|g; s|$${BASE_PATH}|$(BASE_PATH)|g; s|$${LOG_DIR}|$(LOG_DIR)|g; s|$${LOCALITAS_BIN}|$(LOCALITAS_BIN)|g; s|$${CORE_CONFIG}|$(CORE_CONFIG)|g; s|$${WORK_DIR}|$(WORK_DIR)|g' \
 		plist.template > $(PLIST_FILE)
 	@echo "Installed launchd service: $(PLIST_NAME)"
 
@@ -92,12 +95,11 @@ build-docker: build-linux
 	docker build --platform linux/$(LINUX_ARCH) -t $(IMAGE) .
 
 start-docker: build-docker stop-docker
-	@env_file=$$(mktemp) && trap 'rm -f "$$env_file"' EXIT && \
-		LOCALITAS_HOME=$(LOCALITAS_HOME) $(LOCALITAS) core-env --for container > "$$env_file" && \
+	@$(LOCALITAS) run --for container --config $(CORE_CONFIG) -- \
 		docker run -d -p 127.0.0.1:$(PORT):8000 --name $(CONTAINER) \
 		--log-opt max-size=10m --log-opt max-file=7 \
 		--label localitas.app=true \
-		--env-file "$$env_file" $(DOCKER_RUN_ARGS) \
+		-e CORE_URL -e LOCALITAS_API_TOKEN $(DOCKER_RUN_ARGS) \
 		--add-host host.docker.internal:host-gateway \
 		$(IMAGE) serve --listen :8000 --base-path $(BASE_PATH)
 	@echo "Waiting for email to be ready..."
